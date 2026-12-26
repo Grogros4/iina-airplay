@@ -158,9 +158,11 @@ function isValidPid(pid) {
   return typeof pid === "number" && isFinite(pid) && pid > 0;
 }
 
-// mpv's "path" is a URL whenever IINA is playing a network stream. The bundled
-// ffmpeg is built --disable-network and has no protocol handler for those, so
-// the plugin declines up front instead of letting ffmpeg fail obscurely.
+// Keep signed query strings intact. JavaScriptCore lacks the browser URL API.
+function isHTTPSource(p) {
+  return /^https?:\/\/[^/?#\s]+(?:[/?#]|$)/i.test(p);
+}
+
 function hasURLScheme(p) {
   return !!p && /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(p);
 }
@@ -299,7 +301,7 @@ function mirrorOnTvState(m, tvState, mpvPos, mpvPaused, now) {
     n.expectMpvPause = tvState.paused;
     out.setMpvPaused = tvState.paused;
   }
-  if (Math.abs(mpvPos - tvState.pos) > DRIFT_TOLERANCE) {
+  if (!m.live && Math.abs(mpvPos - tvState.pos) > DRIFT_TOLERANCE) {
     out.setMpvPos = tvState.pos;
     n.lastSetPos = { pos: tvState.pos, at: now };
   }
@@ -369,7 +371,11 @@ if (typeof iina !== "undefined") {
   var playerGone = false;
   var pendingMute = null; // savedMute owed to mpv once it is live again
   var lastSeen = { duration: 0, subs: subtitleLabel(null) };
-  event.on("iina.window-will-close", function () { playerGone = true; });
+  event.on("iina.window-will-close", function () {
+    playerGone = true;
+    // An indefinite stream would otherwise keep downloading after Cmd-W.
+    if (mirror && mirror.network) stopCast();
+  });
 
   // Every post to the page goes through this so the page always sees the live
   // sync block alongside the pipeline state.
@@ -390,6 +396,7 @@ if (typeof iina !== "undefined") {
       phase: state.phase, url: state.url, pct: state.pct, msg: state.msg,
       diag: state.diag || null,
       duration: lastSeen.duration,
+      live: !!(mirror && mirror.live),
       subs: lastSeen.subs,
       sync: mirror === null ? null : {
         seq: mirror.seq, paused: mirror.paused,
@@ -417,7 +424,7 @@ if (typeof iina !== "undefined") {
     mirror = mirrorOnMpvPause(mirror, !!mpv.getFlag("pause"));
   });
   event.on("mpv.seek", function () {
-    if (mirror === null || playerGone) return;
+    if (mirror === null || playerGone || mirror.live) return;
     mirror = mirrorOnMpvSeek(mirror, mpv.getNumber("time-pos") || 0, Date.now());
   });
   // A new file invalidates the whole cast: the stream on the TV is the old
@@ -485,16 +492,14 @@ if (typeof iina !== "undefined") {
       state = { phase: "error", url: null, pct: 0, msg: nothingMsg };
       return;
     }
-    if (hasURLScheme(src)) {
-      // The bundled ffmpeg is built --disable-network and has no protocol
-      // handler for these at all, so say so plainly rather than letting
-      // ffmpeg fail obscurely.
-      var streamMsg = "can only cast local files, not network streams";
+    var network = isHTTPSource(src);
+    if (!network && hasURLScheme(src)) {
+      var streamMsg = "use a direct HTTP or HTTPS media URL for network streams";
       core.osd("AirPlay: " + streamMsg);
       state = { phase: "error", url: null, pct: 0, msg: streamMsg };
       return;
     }
-    if (src.charAt(0) !== "/") {
+    if (!network && src.charAt(0) !== "/") {
       // A relative path: the pipeline hands src straight to ffmpeg as -i,
       // which wants a plain absolute path. (file:// URIs no longer reach
       // this branch — normalizeSource above turns them into absolute paths
@@ -526,6 +531,9 @@ if (typeof iina !== "undefined") {
     var lanIP = lanIPOverride(preferences.get("lanIP"));
     var vrange = videoRangeHint(mpv.getString("video-params/gamma"));
     var duration = mpv.getNumber("duration") || 0;
+    if (!isFinite(duration) || duration < 0) duration = 0;
+    // Live players have different time origins. Only mirror pause and play.
+    var live = network && duration === 0;
     // With hardware decoding pixelformat is the surface type ("videotoolbox")
     // and the real layout is in hw-pixelformat; with software decoding (all
     // AV1 on pre-M3 Macs) hw-pixelformat is absent. Both return null, not
@@ -538,7 +546,9 @@ if (typeof iina !== "undefined") {
     state = { phase: "starting", url: null, pct: 0, msg: null };
     // Muted mirror: keep mpv playing, silenced, instead of pausing. The page
     // will best-effort seek the TV to startPos once wireless playback begins.
-    mirror = newMirror(mpv.getNumber("time-pos") || 0, !!mpv.getFlag("mute"), !!mpv.getFlag("pause"));
+    mirror = newMirror(live ? 0 : (mpv.getNumber("time-pos") || 0), !!mpv.getFlag("mute"), !!mpv.getFlag("pause"));
+    mirror.live = live;
+    mirror.network = network;
     mpv.set("mute", true);
 
     resolveBinDir(function (binDir, resolveErr) {
@@ -586,14 +596,14 @@ if (typeof iina !== "undefined") {
         // IINA's stderr handler keeps firing with "" after EOF until the
         // process exits (issue #38); don't log those.
         var line = errChunk.trim();
-        if (line) console.log("[helper:stderr] " + line);
+        if (line && !network) console.log("[helper:stderr] " + line);
       }).then(function () {
         if (gen !== castGen) return;
         if (state.phase !== "error") state = { phase: "idle", url: null, pct: 0, msg: null };
       }).catch(function (e) {
         invalidateBinDirCache(); // helper failed to start; don't trust the cached dir next time
         if (gen !== castGen) return;
-        state = { phase: "error", url: null, pct: 0, msg: String(e) };
+        state = { phase: "error", url: null, pct: 0, msg: network ? "Could not start the AirPlay helper" : String(e) };
       });
     });
   }

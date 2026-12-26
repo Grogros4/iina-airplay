@@ -42,7 +42,7 @@ function loadPlugin(opts = {}) {
         if (opts.videoParams && k in opts.videoParams) return opts.videoParams[k];
         return null;
       },
-      getNumber: (k) => (mpvCalls.push(k), k === "pid" ? 4321 : k === "duration" ? 120
+      getNumber: (k) => (mpvCalls.push(k), k === "pid" ? 4321 : k === "duration" ? (opts.duration ?? 120)
                        : k === "time-pos" ? (opts.timePos !== undefined ? opts.timePos : 42) : 0),
       getNative: (k) => (mpvCalls.push(k), trackList),
       getFlag: (k) => (mpvCalls.push(k), !!flags[k]),
@@ -263,8 +263,37 @@ test("a broken install names the fix instead of leaking an exec error", async ()
   assert.equal(serves(p).length, 0, "a broken install must not spawn the helper");
 });
 
-test("a network stream is declined with the stream-specific message, not silently absolute-path-rejected", () => {
-  const p = loadPlugin({ path: "http://192.168.1.5:8080/video.mp4" });
+test("direct HTTP and HTTPS sources preserve signed queries and VOD seeking", () => {
+  for (const path of ["http://192.168.1.5:8080/video.mp4", "https://cdn.test/a%20b.m3u8?key=a%2Bb&ts=1"]) {
+    const p = loadPlugin({ path });
+    p.send("start", {});
+    const args = serves(p)[0].args;
+    assert.equal(args[args.indexOf("-source") + 1], path);
+    assert.equal(p.state().sync.startPos, 42);
+    assert.equal(p.state().live, false);
+    assert.ok(!JSON.stringify(p.state()).includes(path));
+  }
+});
+
+test("live casts mirror pause without seeking, and close ends the download", () => {
+  const p = loadPlugin({ path: "https://cdn.test/live", duration: 0 });
+  p.clickMenu();
+  p.fire("mpv.seek");
+  p.send("getState", {});
+  assert.equal(p.state().live, true);
+  assert.equal(p.state().sync.startPos, 0);
+  assert.equal(p.state().sync.seekTo, null);
+  p.send("tvState", { appliedSeq: 0, wireless: true, paused: true, pos: 1000 });
+  assert.equal(p.flags.pause, true);
+  assert.ok(!p.sets.some(([k]) => k === "time-pos"));
+  p.fire("iina.window-will-close");
+  assert.ok(p.execs.some(({args}) => args[0] === "stop"));
+  p.fire("iina.file-loaded");
+  assert.equal(p.flags.mute, false);
+});
+
+test("unsupported network schemes are declined before spawning the helper", () => {
+  const p = loadPlugin({ path: "rtsp://192.168.1.5/video" });
   p.clickMenu();
   assert.ok(p.osd.some(m => /network stream/i.test(m)), "expected an OSD naming network streams");
   assert.equal(serves(p).length, 0, "a network stream must not spawn the helper");

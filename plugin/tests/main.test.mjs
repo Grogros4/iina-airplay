@@ -144,9 +144,7 @@ test("hasURLScheme rejects filesystem paths", () => {
   assert.equal(hasURLScheme("/Volumes/Media/Show S01E01.mkv"), false);
 });
 
-test("hasURLScheme accepts network streams the bundled ffmpeg cannot open", () => {
-  // The bundled ffmpeg is built --disable-network, so these have no protocol
-  // handler at all. Say so plainly rather than letting ffmpeg fail obscurely.
+test("hasURLScheme recognizes supported and unsupported network schemes", () => {
   for (const url of ["http://x/y.mp4", "https://x/y.mp4", "rtsp://x/y", "ytdl://abc"]) {
     assert.equal(hasURLScheme(url), true, url);
   }

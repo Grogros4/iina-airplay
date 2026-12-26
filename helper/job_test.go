@@ -267,7 +267,7 @@ func TestBuildArgsNoSubByteIdentical(t *testing.T) {
 	want := strings.Join([]string{
 		"-hide_banner", "-nostats", "-loglevel", "warning", "-y",
 		"-progress", "pipe:1",
-		"-i", "/movies/a.mkv",
+		"-protocol_whitelist", "file,crypto,data", "-i", "/movies/a.mkv",
 		"-map", "0:0", "-map", "0:1", "-sn", "-dn",
 		"-c:v", "copy", "-tag:v", "hvc1",
 		"-c:a", "eac3", "-b:a", "640k", "-ac", "6",
@@ -344,5 +344,32 @@ func TestRunJobStopWaitsForExit(t *testing.T) {
 	case <-done:
 	default:
 		t.Fatal("stop() returned before ffmpeg exited")
+	}
+}
+
+func TestHTTPInputs(t *testing.T) {
+	c := baseCfg()
+	c.Source = "https://cdn.test/live.m3u8?key=a%2Bb&ts=1"
+	c.SubPath = "/subs/en.srt"
+	args := BuildArgs(c)
+	argsHave(t, args, "-protocol_whitelist", "http,https,tcp,tls,crypto", "-rw_timeout", "30000000", "-tls_verify", "1", "-i", c.Source)
+	argsHave(t, args, "-protocol_whitelist", "file,crypto,data", "-i", c.SubPath)
+	argsHave(t, args, "-hls_playlist_type", "event")
+	c.Duration = 0
+	args = BuildArgs(c)
+	argsHave(t, args, "-hls_list_size", "12")
+	argsHave(t, args, "-hls_flags", "independent_segments+delete_segments")
+	if slices.Contains(args, "-hls_playlist_type") {
+		t.Error("an event playlist defeats segment eviction")
+	}
+}
+
+func TestStreamErrorsOmitSignedURLs(t *testing.T) {
+	c := baseCfg()
+	c.Source = "https://cdn.test/a?token=private"
+	c.FFmpeg = writeStubFFmpeg(t, `echo 'segment?token=private' >&2; exit 1`)
+	_, done := RunJob(c, &bytes.Buffer{})
+	if err := <-done; err == nil || strings.Contains(err.Error(), "private") {
+		t.Fatalf("expected a safe error, got %v", err)
 	}
 }

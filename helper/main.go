@@ -41,7 +41,7 @@ func runServe(argv []string) {
 	var c JobConfig
 	var parent int
 	var ipOverride, rangeHint string
-	fs.StringVar(&c.Source, "source", "", "media file")
+	fs.StringVar(&c.Source, "source", "", "media file or HTTP(S) URL")
 	fs.StringVar(&c.OutDir, "out", "", "HLS output dir")
 	fs.StringVar(&c.FFmpeg, "ffmpeg", "", "ffmpeg binary")
 	fs.IntVar(&parent, "parent", 0, "IINA pid to watch")
@@ -105,8 +105,10 @@ func runServe(argv []string) {
 	defer os.Remove(pidfile)
 
 	var srcSize int64
-	if fi, serr := os.Stat(c.Source); serr == nil {
-		srcSize = fi.Size()
+	if !isHTTP(c.Source) {
+		if fi, serr := os.Stat(c.Source); serr == nil {
+			srcSize = fi.Size()
+		}
 	}
 	port, shutdown, err := StartServer(c.OutDir, c.SubName, c.SubLang, AdvertisedBandwidth(c, srcSize), rangeHint)
 	if err != nil {

@@ -135,7 +135,7 @@ dav1d_version=$dav1d_version
 dav1d_commit=$dav1d_commit
 EOF
 
-REPO_URL="https://github.com/ozykhan/iina-airplay"
+REPO_URL="https://github.com/Grogros4/iina-airplay"
 
 cat > "$STAGE/bin/ffmpeg-LICENSE.md" <<EOF
 # FFmpeg

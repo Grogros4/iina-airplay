@@ -63,6 +63,26 @@ func (c JobConfig) TranscodeBitrate() int {
 	return 12_000_000
 }
 
+func isHTTP(source string) bool {
+	scheme, _, found := strings.Cut(source, "://")
+	return found && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https"))
+}
+
+// Scope the allowlist to each input. A remote playlist must never open a
+// file on the Mac. Local files retain offline behavior even in a network build.
+func inputOptions(source string) []string {
+	if isHTTP(source) {
+		opts := []string{"-protocol_whitelist", "http,https,tcp,tls,crypto", "-rw_timeout", "30000000"}
+		// Plain HTTP rejects TLS options. The bundled FFmpeg also verifies
+		// certificates by default for nested HTTPS requests and redirects.
+		if strings.EqualFold(source[:5], "https") {
+			opts = append(opts, "-tls_verify", "1")
+		}
+		return opts
+	}
+	return []string{"-protocol_whitelist", "file,crypto,data"}
+}
+
 // BuildArgs ports the proven serve.sh recipe (docs/prototype.md) to a live
 // event playlist. Apple TV compatibility matrix: docs/feasibility.md.
 func BuildArgs(c JobConfig) []string {
@@ -70,6 +90,7 @@ func BuildArgs(c JobConfig) []string {
 		"-hide_banner", "-nostats", "-loglevel", "warning", "-y",
 		"-progress", "pipe:1",
 	}
+	args = append(args, inputOptions(c.Source)...)
 	if c.VCodec == "av1" {
 		// ffmpeg's native "av1" decoder is hardware-only: without a hwaccel
 		// it fails every frame ("Your platform doesn't support hardware
@@ -81,6 +102,7 @@ func BuildArgs(c JobConfig) []string {
 	}
 	args = append(args, "-i", c.Source)
 	if c.SubPath != "" {
+		args = append(args, inputOptions(c.SubPath)...)
 		args = append(args, "-i", c.SubPath)
 	}
 	args = append(args,
@@ -116,6 +138,11 @@ func BuildArgs(c JobConfig) []string {
 	switch c.ACodec {
 	case "aac", "ac3", "eac3":
 		args = append(args, "-c:a", "copy")
+		// MPEG-TS (including HLS segments) carries ADTS headers. The fMP4
+		// muxer needs AudioSpecificConfig. Already converted AAC passes through.
+		if c.ACodec == "aac" && isHTTP(c.Source) {
+			args = append(args, "-bsf:a", "aac_adtstoasc")
+		}
 	default:
 		if c.AChannels > 2 {
 			args = append(args, "-c:a", "eac3", "-b:a", "640k", "-ac", "6")
@@ -126,9 +153,18 @@ func BuildArgs(c JobConfig) []string {
 	if c.HasSub() {
 		args = append(args, "-c:s", "webvtt")
 	}
+	args = append(args, "-f", "hls")
+	if isHTTP(c.Source) && c.Duration <= 0 {
+		// Indefinite input: keep a sliding playlist with a short grace period
+		// for receivers that are still fetching recently expired segments.
+		args = append(args, "-hls_time", "3", "-hls_list_size", "12",
+			"-hls_delete_threshold", "4", "-hls_segment_type", "fmp4",
+			"-hls_flags", "independent_segments+delete_segments")
+	} else {
+		args = append(args, "-hls_time", "6", "-hls_playlist_type", "event",
+			"-hls_segment_type", "fmp4", "-hls_flags", "independent_segments")
+	}
 	args = append(args,
-		"-f", "hls", "-hls_time", "6", "-hls_playlist_type", "event",
-		"-hls_segment_type", "fmp4", "-hls_flags", "independent_segments",
 		"-hls_fmp4_init_filename", "init.mp4",
 		"-hls_segment_filename", filepath.Join(c.OutDir, "seg_%04d.m4s"),
 	)
@@ -174,7 +210,12 @@ func RunJob(c JobConfig, out io.Writer) (func(), <-chan error) {
 		Setpgid: true,
 	}
 	var stderr strings.Builder
-	cmd.Stderr = &stderr
+	network := isHTTP(c.Source) || isHTTP(c.SubPath)
+	// Diagnostics can include signed segment URLs. Do not retain these or
+	// accumulate unbounded warnings over hours of live playback.
+	if !network {
+		cmd.Stderr = &stderr
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err == nil {
 		err = cmd.Start()
@@ -199,7 +240,7 @@ func RunJob(c JobConfig, out io.Writer) (func(), <-chan error) {
 			}
 			switch k {
 			case "out_time_us":
-				if us, perr := strconv.ParseInt(v, 10, 64); perr == nil {
+				if us, perr := strconv.ParseInt(v, 10, 64); perr == nil && c.Duration > 0 {
 					Emit(out, "progress", map[string]any{"pct": ProgressPct(us, c.Duration)})
 				}
 			case "progress":
@@ -210,7 +251,9 @@ func RunJob(c JobConfig, out io.Writer) (func(), <-chan error) {
 		}
 		// Handle any scanner error, then wait for process
 		werr := cmd.Wait()
-		if werr != nil {
+		if werr != nil && network {
+			werr = fmt.Errorf("FFmpeg could not read or package this stream (%w). Check the direct media URL, access requirements and selected tracks", werr)
+		} else if werr != nil {
 			werr = fmt.Errorf("ffmpeg: %w; stderr: %s", werr, strings.TrimSpace(stderr.String()))
 		}
 		// Mark job as done before sending to channel

@@ -1,21 +1,18 @@
 # iina-airplay
 
-**Cast what IINA is playing straight to your Apple TV.** No screen mirroring, no
-re-encode — the plugin hands the file to the TV, and IINA stays the remote.
+**AirPlay for local files and direct HTTP(S) streams in IINA.** This fork of
+[ozykhan/iina-airplay](https://github.com/ozykhan/iina-airplay) adds network
+playback, including HLS (.m3u8) and MPEG-TS IPTV channels over HTTP(S).
+It keeps the original plugin identifier so it replaces the original and uses
+the same preferences.
 
 <img src="https://github.com/user-attachments/assets/57781b27-13fe-4c9a-a96c-7818986025c0" width="800" height="365" alt="The iina-airplay sidebar casting to an Apple TV">
 
 <sub>Demo footage: _Sintel_ © [Blender Foundation](https://durian.blender.org), licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).</sub>
 
-```
-IINA → Settings → Plugins → Get Plugins… → AirPlay → Install
-```
-
-In IINA's own plugin store since IINA 1.5, under
-[Community Plugins](https://github.com/iina/iina#community-plugins). On IINA 1.4,
-install by repository instead: `ozykhan/iina-airplay`.
-
-macOS 12+ · any AirPlay 2 receiver · MIT · everything bundled, nothing downloads at runtime
+Open a media URL in IINA, wait for video and audio to load, then choose
+**Plugins → AirPlay → Cast to TV** and **Send to TV**. The store entry
+installs the upstream version. See [Install](#install) for this fork.
 
 - **The picture is the file.** Remux-first, so in the normal case the TV plays the
   original bitstream bit-for-bit. Only unusual codecs get re-encoded, through VideoToolbox.
@@ -25,6 +22,18 @@ macOS 12+ · any AirPlay 2 receiver · MIT · everything bundled, nothing downlo
   external SRT/ASS) is carried as a WebVTT rendition the TV shows through its own menu.
 - **Nothing to install first.** A pinned LGPL ffmpeg build and a small Go helper ship
   inside the package. No Homebrew, no runtime downloads, works offline.
+
+### Network playback
+
+- Use a direct video or channel URL. The helper opens a second connection
+  from the Mac. Sites requiring a browser session, special headers, DRM, or
+  a single connection may fail. Web pages and RTSP/UDP URLs are unsupported.
+- Streams without a known duration use a rolling 12-segment playlist.
+  Live playback supports play and pause. Seeking and long pauses can exceed
+  the available window. Videos with a known duration retain the full playlist.
+- The receiver gets the Mac's LAN playlist URL. Use a trusted network since
+  other devices on it can fetch the stream while casting. Source URLs can
+  appear in local process arguments. Stop casting or close the player when done.
 
 ### Limits, up front
 
@@ -51,28 +60,14 @@ matrix.
 
 ## Install
 
-Install **through IINA**, not by downloading the package in a browser.
-
-**IINA 1.5 and later** list the plugin in the built-in store:
-
-IINA → Settings → Plugins → **Get Plugins…** → **AirPlay**, under Community
-Plugins → **Install**
-
-**IINA 1.4** has no store, so give it the repository:
-
-IINA → Settings → Plugins → Install → enter `ozykhan/iina-airplay`
-
-The same slug also works in the field at the top of the 1.5 store.
-
-Either way, IINA fetches the `.iinaplgz` from the latest GitHub release and
-extracts it without applying `com.apple.quarantine`, so the bundled binaries
-run under Gatekeeper with only their ad-hoc signatures. Downloading the package
-in a browser and opening it by hand quarantines everything inside it, and the
-plugin will tell you to reinstall through IINA when that happens.
+Build the package as described below, then choose **Settings → Plugins →
+Install Local Package…** in IINA. Keep only one copy of AirPlay installed.
+To return to the original, replace this fork with the AirPlay package from
+IINA's Community Plugins.
 
 ## Cast
 
-Play a file, then either:
+Play a file or open a direct stream, then either
 
 - pick **Plugins → AirPlay → Cast to TV** from the menu bar, or
 - open the sidebar's **Plugins** pane, choose the **AirPlay** tab, and press
@@ -85,7 +80,7 @@ in the sidebar.
 
 Everything the plugin needs ships inside the package — a pinned LGPL build of
 ffmpeg and the Go helper. There are no prerequisites and nothing is downloaded
-at runtime.
+at runtime apart from the media you open.
 
 ### Building the package yourself
 

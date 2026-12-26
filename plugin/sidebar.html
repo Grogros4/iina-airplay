@@ -240,13 +240,13 @@
             primary: "Start casting", act: "start", accent: true, off: false,
             secondary: null, sact: null };
     } else if (s.phase === "starting") {
-      r = { dot: "busy", headline: "Packaging", sub: subs.label,
+      r = { dot: "busy", headline: s.live ? "Buffering live stream" : "Packaging", sub: subs.label,
             warn: subs.warn, meter: true, pct: s.pct || 0, done: false,
             primary: "Send to TV", act: "pick", accent: true, off: true,
             secondary: "Cancel", sact: "stop" };
     } else if (onTV) {
       var pos = v.currentTime || 0;
-      r = { dot: "live", headline: "Playing on TV", sub: subs.label,
+      r = { dot: "live", headline: s.live ? "Live on TV" : "Playing on TV", sub: subs.label,
             warn: subs.warn, meter: true, done: false,
             pct: s.duration > 0 ? (pos / s.duration) * 100 : 0,
             primary: "Stop casting", act: "stop", accent: false, off: false,
@@ -267,7 +267,7 @@
     subEl.title = r.sub;                 // the full string, when it ellipsizes
     subEl.className = r.warn ? "warn" : "";
 
-    meter.className = r.meter ? "" : "hide";
+    meter.className = r.meter && !s.live ? "" : "hide";
     fill.style.width = Math.max(0, Math.min(100, r.pct)) + "%";
     fill.className = r.done ? "done" : "";
     elapsedEl.textContent = onTV ? clock(v.currentTime || 0)

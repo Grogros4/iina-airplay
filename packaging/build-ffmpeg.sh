@@ -123,7 +123,8 @@ common_flags() {
 --enable-zlib
 --disable-doc
 --disable-debug
---disable-network
+--enable-network
+--enable-securetransport
 --disable-programs
 --enable-ffmpeg
 --disable-encoders
