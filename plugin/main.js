@@ -532,6 +532,13 @@ if (typeof iina !== "undefined") {
     var vrange = videoRangeHint(mpv.getString("video-params/gamma"));
     var duration = mpv.getNumber("duration") || 0;
     if (!isFinite(duration) || duration < 0) duration = 0;
+    // mpv can report the growing, buffered duration of a live HLS/TS
+    // channel. A finite MP4 on a server without range support can also be
+    // unseekable, so scope this check to streaming formats.
+    var format = network ? mpv.getString("file-format") : "";
+    if (network && /^(hls|mpegts)(,|$)/i.test(format) && !mpv.getFlag("seekable")) {
+      duration = 0;
+    }
     // Live players have different time origins. Only mirror pause and play.
     var live = network && duration === 0;
     // With hardware decoding pixelformat is the surface type ("videotoolbox")

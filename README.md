@@ -28,9 +28,10 @@ installs the upstream version. See [Install](#install) for this fork.
 - Use a direct video or channel URL. The helper opens a second connection
   from the Mac. Sites requiring a browser session, special headers, DRM, or
   a single connection may fail. Web pages and RTSP/UDP URLs are unsupported.
-- Streams without a known duration use a rolling 12-segment playlist.
+- Unseekable HLS and MPEG-TS channels and streams without a known duration
+  use a rolling 12-segment playlist.
   Live playback supports play and pause. Seeking and long pauses can exceed
-  the available window. Videos with a known duration retain the full playlist.
+  the available window. On-demand videos retain the full playlist.
 - The receiver gets the Mac's LAN playlist URL. Use a trusted network since
   other devices on it can fetch the stream while casting. Source URLs can
   appear in local process arguments. Stop casting or close the player when done.

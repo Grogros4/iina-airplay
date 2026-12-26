@@ -16,7 +16,7 @@ function loadPlugin(opts = {}) {
   const messages = {};       // name -> handler registered via sidebar.onMessage
   const posted = [];         // [name, payload] sent to the page
   const osd = [];
-  const flags = { pause: false, mute: opts.mute || false };
+  const flags = { pause: false, mute: opts.mute || false, seekable: opts.seekable ?? true };
   const sets = [];           // [name, value] pushed by mpv.set
   const events = {};         // event name -> callback registered via event.on
   const mpvCalls = [];       // every mpv.* call, to prove none happen after the player is gone
@@ -37,6 +37,7 @@ function loadPlugin(opts = {}) {
     mpv: {
       getString: (k) => {
         mpvCalls.push(k);
+        if (k === "file-format") return opts.format || "";
         if (k === "path") return opts.path !== undefined ? opts.path : "/movies/a.mkv";
         if (k === "video-params/gamma") return opts.gamma !== undefined ? opts.gamma : "bt.1886";
         if (opts.videoParams && k in opts.videoParams) return opts.videoParams[k];
@@ -272,6 +273,19 @@ test("direct HTTP and HTTPS sources preserve signed queries and VOD seeking", ()
     assert.equal(p.state().sync.startPos, 42);
     assert.equal(p.state().live, false);
     assert.ok(!JSON.stringify(p.state()).includes(path));
+  }
+});
+
+test("growing HLS and IPTV durations are live, finite HTTP videos retain their duration", () => {
+  for (const [format, seekable, live] of [
+    ["hls", false, true], ["mpegts", false, true], ["hls", true, false],
+    ["mov,mp4,m4a,3gp,3g2,mj2", false, false],
+  ]) {
+    const p = loadPlugin({ path: "https://cdn.test/channel", duration: 17, format, seekable });
+    p.send("start", {});
+    assert.equal(p.state().live, live);
+    const args = serves(p)[0].args;
+    assert.equal(args[args.indexOf("-duration") + 1], live ? "0" : "17");
   }
 });
 
